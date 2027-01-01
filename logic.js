@@ -57,8 +57,8 @@
           if (scheme) { prefix = scheme[1] + ' '; value = value.slice(scheme[0].length); }
         }
         if (detector.validate && !detector.validate(value)) continue;
-        const start = match.index + prefix.length;
-        found.push({ start, end: start + value.length, value, prefix, id: detector.id, label: detector.label });
+        const start = match.index;
+        found.push({ start, end: start + prefix.length + value.length, value, prefix, id: detector.id, label: detector.label });
       }
     }
     found.sort((a, b) => a.start - b.start || (b.end - b.start) - (a.end - a.start));
