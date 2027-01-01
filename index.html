@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>pastesafe — scrub the secrets out of a log before you paste it</title>
+<meta name="description" content="Paste a log, get a copy with tokens, emails, IPs and card numbers replaced by stable placeholders. Reversible locally, nothing uploaded.">
+<style>
+  :root { --paper:#f8f4ec; --surface:#fffdf9; --ink:#14191e; --muted:#6a6f76; --line:#e5ded1;
+    --accent:#2f6b46; --bad:#a33a2c; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--paper); color:var(--ink);
+    font:15px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+  .wrap { max-width:1080px; margin:0 auto; padding:40px 22px 64px; }
+  header { display:flex; align-items:baseline; gap:12px; }
+  .dot { width:12px; height:12px; border-radius:50%; background:var(--accent); }
+  h1 { font-size:34px; letter-spacing:-0.8px; margin:0; }
+  .sub { color:var(--muted); margin:10px 0 24px; max-width:64ch; }
+  .grid { display:grid; grid-template-columns:1fr 1fr; gap:16px; align-items:start; }
+  @media (max-width:860px){ .grid { grid-template-columns:1fr; } }
+  .card { background:var(--surface); border:1px solid var(--line); border-radius:20px; padding:18px; }
+  .label { font-size:11px; letter-spacing:1.2px; text-transform:uppercase; color:var(--muted); margin-bottom:8px; }
+  textarea { width:100%; min-height:300px; font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+    font-size:13px; line-height:1.6; color:var(--ink); background:var(--paper); border:1px solid var(--line);
+    border-radius:12px; padding:12px 14px; resize:vertical; }
+  pre { margin:0; background:var(--paper); border:1px solid var(--line); border-radius:12px; padding:12px 14px;
+    font-size:13px; line-height:1.6; white-space:pre-wrap; word-break:break-word; min-height:300px; overflow:auto; }
+  .row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-top:10px; }
+  button { font:inherit; cursor:pointer; border-radius:12px; border:1px solid var(--line); background:var(--surface);
+    color:var(--ink); padding:9px 14px; }
+  button.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
+  .status { font-size:13px; color:var(--muted); }
+  .status.bad { color:var(--bad); font-weight:600; }
+  .types { display:flex; flex-wrap:wrap; gap:8px; margin-top:12px; }
+  .type { display:flex; align-items:center; gap:6px; font-size:12.5px; color:var(--muted);
+    border:1px solid var(--line); border-radius:999px; padding:5px 10px; }
+  .type input { accent-color:var(--accent); }
+  .findings { margin:12px 0 0; padding:0; list-style:none; font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size:12.5px; }
+  .findings li { display:flex; justify-content:space-between; border-top:1px solid var(--line); padding:6px 0; color:var(--muted); }
+  .findings li strong { color:var(--ink); font-weight:600; }
+  footer { color:var(--muted); font-size:13px; margin-top:24px; }
+  a { color:var(--accent); }
+  code { font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header><span class="dot"></span><h1>pastesafe</h1></header>
+  <p class="sub">Paste a log or an error. Get the same text with tokens, emails, IPs and card numbers swapped for stable placeholders like <code>&lt;EMAIL_1&gt;</code>, so you can put it in an issue or an AI chat. The map back stays on this page.</p>
+
+  <div class="grid">
+    <div class="card">
+      <div class="label">Your log</div>
+      <textarea id="input" spellcheck="false">2027-01-01T09:12:44Z INFO auth ok user bob@example.com from 10.4.7.19
+2027-01-01T09:12:45Z DEBUG calling https://api.stripe.com with key 9f8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c
+2027-01-01T09:12:45Z DEBUG Authorization: Bearer abcdef1234567890abcdef
+2027-01-01T09:12:46Z ERROR connect postgres://admin:hunter2pass@db.internal:5432/app failed
+2027-01-01T09:12:46Z INFO retry scheduled, session deadbeefdeadbeefdeadbeefdeadbeef</textarea>
+      <div class="types" id="types"></div>
+      <div class="row">
+        <button class="primary" id="copy">Copy the clean text</button>
+        <button id="download">Download the map</button>
+        <span class="status" id="status"></span>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="label">Safe to paste</div>
+      <pre id="output"></pre>
+      <ul class="findings" id="findings"></ul>
+    </div>
+  </div>
+
+  <footer>Everything runs in this tab: the text never leaves it and nothing is stored. The map lets you translate an answer back: <code>restore(text, map)</code> in <a href="https://github.com/mkprimestudio/pastesafe">logic.js</a>.</footer>
+</div>
+<script src="logic.js"></script>
+<script>
+  const inputEl = document.getElementById('input');
+  const outputEl = document.getElementById('output');
+  const findingsEl = document.getElementById('findings');
+  const typesEl = document.getElementById('types');
+  const statusEl = document.getElementById('status');
+  const state = { types: PasteSafe.DETECTORS.map((d) => d.id), map: {} };
+
+  PasteSafe.DETECTORS.forEach((detector) => {
+    const label = document.createElement('label');
+    label.className = 'type';
+    const box = document.createElement('input');
+    box.type = 'checkbox';
+    box.checked = true;
+    box.addEventListener('change', () => {
+      state.types = box.checked ? state.types.concat(detector.id) : state.types.filter((id) => id !== detector.id);
+      render();
+    });
+    label.appendChild(box);
+    label.appendChild(document.createTextNode(detector.label));
+    typesEl.appendChild(label);
+  });
+
+  function render() {
+    const result = PasteSafe.scan(inputEl.value, { types: state.types });
+    state.map = result.map;
+    outputEl.textContent = result.output;
+    statusEl.textContent = result.clean
+      ? 'Nothing found: this text looks clean.'
+      : result.total + ' item' + (result.total === 1 ? '' : 's') + ' replaced.';
+    statusEl.className = 'status' + (result.clean ? '' : ' bad');
+    findingsEl.innerHTML = '';
+    result.findings.forEach((finding) => {
+      const li = document.createElement('li');
+      const name = document.createElement('strong');
+      name.textContent = finding.label;
+      const count = document.createElement('span');
+      count.textContent = finding.placeholders.join(' ');
+      li.appendChild(name);
+      li.appendChild(count);
+      findingsEl.appendChild(li);
+    });
+  }
+
+  document.getElementById('copy').addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(outputEl.textContent);
+      statusEl.textContent = 'Copied the clean text.';
+    } catch (e) {
+      statusEl.textContent = 'Select the text on the right and copy it.';
+    }
+  });
+
+  document.getElementById('download').addEventListener('click', () => {
+    const blob = new Blob([JSON.stringify(state.map, null, 2)], { type: 'application/json' });
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(blob);
+    link.download = 'pastesafe-map.json';
+    link.click();
+    URL.revokeObjectURL(link.href);
+  });
+
+  inputEl.addEventListener('input', render);
+  render();
+</script>
+</body>
+</html>

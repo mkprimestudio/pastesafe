@@ -1,0 +1,10 @@
+{
+  "name": "pastesafe",
+  "version": "1.0.0",
+  "description": "Scrub tokens, emails, IPs and card numbers out of a log before you paste it, with stable placeholders and a map back.",
+  "scripts": { "test": "node --test" },
+  "keywords": ["secrets", "redaction", "logs", "privacy", "browser", "offline", "paste"],
+  "author": "Mohamed Kamal",
+  "license": "MIT",
+  "repository": { "type": "git", "url": "git+https://github.com/mkprimestudio/pastesafe.git" }
+}
